@@ -136,6 +136,14 @@ struct ksu_manage_mark_cmd {
 	__u32 result; /* Output: for get operation - mark status or reg_count */
 };
 
+struct ksu_get_hook_mode_cmd {
+	char mode[16];
+};
+
+struct ksu_get_version_tag_cmd {
+	char tag[32];
+};
+
 #define KSU_MARK_GET 1
 #define KSU_MARK_MARK 2
 #define KSU_MARK_UNMARK 3
@@ -261,5 +269,8 @@ struct ksu_driver_name_cmd {
 #define KSU_IOCTL_HOOK_TYPE			_IOC(_IOC_READ, 'K', 101, 0)
 #define KSU_IOCTL_SUSFS_VERSION			_IOC(_IOC_READ, 'K', 102, 0)
 #define KSU_IOCTL_DRIVER_NAME			_IOC(_IOC_READ, 'K', 104, 0)
+
+#define KSU_IOCTL_GET_HOOK_MODE _IOC(_IOC_READ, 'K', 98, 0)
+#define KSU_IOCTL_GET_VERSION_TAG _IOC(_IOC_READ, 'K', 99, 0)
 
 #endif
