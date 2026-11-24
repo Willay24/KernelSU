@@ -96,17 +96,10 @@ asmlinkage char *sh_simple_transaction_get(struct file *file, const char __user 
 #define SEL_ACCESS 6
 	ino_t ino = file_inode(file)->i_ino;
 
-	if (ino == SEL_CONTEXT && ksu_should_destroy_context(data, size, true)) {
-		if (IS_ENABLED(CONFIG_KSU_DEBUG))
-			pr_info_ratelimited("selinux_hide: simple_transaction_get: context: destroy: %s \n", data);
-		replace_after_second_colon(data, size);
-	}
-
-	if (ino == SEL_ACCESS && ksu_should_destroy_context(data, size, false)) {
-		if (IS_ENABLED(CONFIG_KSU_DEBUG))
-			pr_info_ratelimited("selinux_hide: simple_transaction_get: access: destroy: %s \n", data);
-		replace_after_second_colon(data, size);
-	}
+	if (ino == SEL_CONTEXT)
+		ksu_hide_context_inplace(data, size, true);
+	else if (ino == SEL_ACCESS)
+		ksu_hide_context_inplace(data, size, false);
 	return data;
 #undef SEL_CONTEXT
 #undef SEL_ACCESS

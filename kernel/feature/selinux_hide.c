@@ -63,13 +63,7 @@ static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *v
 	if (!str || !str[0])
 		return 0;
 
-	if (!ksu_should_destroy_context(str, size, true))
-		return 0;
-
-	if (IS_ENABLED(CONFIG_KSU_DEBUG))
-		pr_info_ratelimited("selinux_hide: setprocattr: destroy: %.*s\n", size, str);
-
-	replace_after_second_colon(str, size);
+	ksu_hide_context_inplace(str, size, true);
 	return 0;
 }
 
@@ -136,19 +130,13 @@ __nocfi asmlinkage ssize_t ksu_selinux_transaction_write(struct file *file, cons
 		goto skip_destroy;
 
 	kbuf[len] = 0;
-	if (ino == SEL_CONTEXT && ksu_should_destroy_context(kbuf, len, true)) {
-		if (IS_ENABLED(CONFIG_KSU_DEBUG))
-			pr_info_ratelimited("selinux_hide: selinux_transaction_write: destroy: %s \n", kbuf);
+	if (ino == SEL_CONTEXT && ksu_hide_context_inplace(kbuf, len, true)) {
 		buf = (const char __user *)current->mm->start_stack;
-		replace_after_second_colon(kbuf, len);
 		(void)copy_to_user(buf, kbuf, len);
 	}
 
-	if (ino == SEL_ACCESS && ksu_should_destroy_context(kbuf, len, false)) {
-		if (IS_ENABLED(CONFIG_KSU_DEBUG))
-			pr_info_ratelimited("selinux_hide: selinux_transaction_write: destroy: %s \n", kbuf);
+	if (ino == SEL_ACCESS && ksu_hide_context_inplace(kbuf, len, false)) {
 		buf = (const char __user *)current->mm->start_stack;
-		replace_after_second_colon(kbuf, len);
 		(void)copy_to_user(buf, kbuf, len);
 	}
 
@@ -246,7 +234,7 @@ static int ksu_prepare_fake_status_page(void)
 	memcpy(fake_status, real_status, sizeof(*real_status));
 
 	fake_status->enforcing = 1;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
 	fake_status->sequence = 4;
 	fake_status->policyload = 1;
 #else
@@ -370,12 +358,12 @@ static int selinux_hide_feature_set(u64 value)
 	// toggle feature to print sizes, to track memory use
 	scope_once() {
 		struct ksu_hide_buf *buf __cleanup(sh_put_buf) = sh_get_buf(&ksu_hide_type_list);
-		if (buf) pr_info("selinux_hide: type_list: %zu / %zu \n", buf->len, ksize(buf));
+		if (buf) pr_info("selinux_hide: type_list: %zu / %zu \n", (size_t)buf->count, ksize(buf));
 
 	}
 	scope_once() {
 		struct ksu_hide_buf *buf __cleanup(sh_put_buf) = sh_get_buf(&ksu_hide_rule_list);
-		if (buf) pr_info("selinux_hide: rule_list: %zu / %zu \n", buf->len, ksize(buf));
+		if (buf) pr_info("selinux_hide: rule_list: %zu / %zu \n", (size_t)buf->count, ksize(buf));
 	}
 
 	if (enable == ksu_selinux_hide_enabled)
