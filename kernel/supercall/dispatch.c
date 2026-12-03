@@ -722,6 +722,7 @@ static int do_lookup_symbols(void __user *arg)
 	struct ksu_lookup_symbols_cmd cmd;
 	const u64 __user *unames;
 	u64 __user *uaddrs;
+	u64 *elems;
 	char **names;
 	unsigned long *addrs;
 	int ret = 0;
@@ -739,22 +740,22 @@ static int do_lookup_symbols(void __user *arg)
 
 	names = kvcalloc(cmd.count, sizeof(*names), GFP_KERNEL);
 	addrs = kvcalloc(cmd.count, sizeof(*addrs), GFP_KERNEL);
-	if (!names || !addrs) {
+	elems = kvcalloc(cmd.count, sizeof(*elems), GFP_KERNEL);
+	if (!names || !addrs || !elems) {
 		ret = -ENOMEM;
 		goto out;
 	}
 
 	unames = (const u64 __user *)(uintptr_t)cmd.names;
 	uaddrs = (u64 __user *)(uintptr_t)cmd.addrs;
+	if (copy_from_user(elems, unames, cmd.count * sizeof(*elems))) {
+		ret = -EFAULT;
+		goto out;
+	}
 	for (i = 0; i < cmd.count; i++) {
-		u64 uname;
 		char *name;
 
-		if (get_user(uname, unames + i)) {
-			ret = -EFAULT;
-			goto out;
-		}
-		name = strndup_user((const char __user *)(uintptr_t)uname, KSYM_NAME_LEN);
+		name = strndup_user((const char __user *)(uintptr_t)elems[i], KSYM_NAME_LEN);
 		if (IS_ERR(name)) {
 			// An overlong name cannot be a kernel symbol: report it missing.
 			if (PTR_ERR(name) == -EINVAL)
@@ -773,11 +774,11 @@ static int do_lookup_symbols(void __user *arg)
 	if (ret < 0)
 		goto out;
 
-	for (i = 0; i < cmd.count; i++) {
-		if (put_user((u64)addrs[i], uaddrs + i)) {
-			ret = -EFAULT;
-			goto out;
-		}
+	for (i = 0; i < cmd.count; i++)
+		elems[i] = (u64)addrs[i];
+	if (copy_to_user(uaddrs, elems, cmd.count * sizeof(*elems))) {
+		ret = -EFAULT;
+		goto out;
 	}
 
 out:
@@ -787,6 +788,7 @@ out:
 	}
 	kvfree(names);
 	kvfree(addrs);
+	kvfree(elems);
 	return ret;
 }
 
