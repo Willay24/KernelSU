@@ -61,11 +61,7 @@ static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *v
 	if (!str || !str[0])
 		return 0;
 
-	if (!ksu_should_destroy_context(str, size, true))
-		return 0;
-
-	pr_info_ratelimited("selinux_hide: setprocattr: destroy: %.*s\n", size, str);
-	replace_after_second_colon(str, size);
+	ksu_sanitize_single_context(str, size);
 	return 0;
 }
 
@@ -100,8 +96,8 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
 	if (!ksu_should_destroy_context(str, size, true))
 		return 0;
 
-// this is wrong, this just fucks up ratelimit, rethink later, also better to catch in userspace
-#if 0 // LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0) && defined(CONFIG_AUDIT)
+ // this is wrong, this just fucks up ratelimit, rethink later, also better to catch in userspace
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0) && defined(CONFIG_AUDIT)
 	for (int i = 0; i < 16; i++) {
 		struct audit_buffer *ab = audit_log_start(audit_context(), GFP_ATOMIC, AUDIT_SELINUX_ERR);
 		if (!i) {
@@ -137,23 +133,18 @@ static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const ch
 	if (ino != SEL_CONTEXT && ino != SEL_ACCESS)
 		goto skip_destroy;
 
-	// two cachelines
-	char kbuf[128];
-	size_t len = (size < 128) ? size : 127;
+	char kbuf[256];
+	size_t len = (size < sizeof(kbuf)) ? size : (sizeof(kbuf) - 1);
 
-	__builtin_prefetch(buf);
 	if (!!copy_from_user(kbuf, buf, len))
 		goto skip_destroy;
 
-	kbuf[len] = 0;
-	if (ino == SEL_CONTEXT && ksu_should_destroy_context(kbuf, len, true)) {
-		pr_info_ratelimited("selinux_hide: selinux_transaction_write: destroy: %s \n", kbuf);
-		buf = (const char __user *)current->mm->start_stack;
-	}
-
-	if (ino == SEL_ACCESS && ksu_should_destroy_context(kbuf, len, false)) {
-		pr_info("selinux_hide: selinux_transaction_write: destroy: %s \n", kbuf);
-		buf = (const char __user *)current->mm->start_stack;
+	kbuf[len] = '\0';
+	if (ksu_should_destroy_context(kbuf, len, ino == SEL_CONTEXT)) {
+		char *tx = simple_transaction_get(file, buf, size);
+		if (IS_ERR(tx))
+			return PTR_ERR(tx);
+		return -EINVAL;
 	}
 
 	ssize_t ret = selinux_transaction_write_fn(file, buf, size, pos);
@@ -333,7 +324,7 @@ static int ksu_selinux_hide_init_thread(void *data)
 {
 	set_user_nice(current, 19); // low prio
 
-	while (*(volatile bool *)&ksu_vfs_read_hook)
+	if (*(volatile bool *)&ksu_vfs_read_hook)
 		msleep(1000);
 
 	const char *ksu_domain_args[] = { KERNEL_SU_DOMAIN, NULL };
