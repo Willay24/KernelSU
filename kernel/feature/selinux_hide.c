@@ -65,6 +65,17 @@ static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *v
 	return 0;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0) && defined(CONFIG_AUDIT) && defined(MODULE)
+static void (*audit_log_n_untrustedstring_fn)(struct audit_buffer *ab, const char *string, size_t len) __read_mostly = nullptr;
+
+static noinline __nocfi void ksu_call_audit_log_n_untrustedstring(
+	void (*fn)(struct audit_buffer *ab, const char *string, size_t len),
+	struct audit_buffer *ab, const char *string, size_t len)
+{
+	fn(ab, string, len);
+}
+#endif
+
 static __always_inline int ksu_hide_setxattr_inline(const char *name, void *value, size_t size)
 {
 	if (unlikely(!ksu_selinux_hide_enabled))
@@ -98,11 +109,19 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
 
  // this is wrong, this just fucks up ratelimit, rethink later, also better to catch in userspace
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0) && defined(CONFIG_AUDIT)
+#ifdef MODULE
+	void (*audit_untrusted_fn)(struct audit_buffer *, const char *, size_t) = READ_ONCE(audit_log_n_untrustedstring_fn);
+	if (audit_untrusted_fn)
+#endif
 	for (int i = 0; i < 16; i++) {
 		struct audit_buffer *ab = audit_log_start(audit_context(), GFP_ATOMIC, AUDIT_SELINUX_ERR);
 		if (!i) {
 			audit_log_format(ab, "op=setxattr invalid_context=");
+#ifdef MODULE
+			ksu_call_audit_log_n_untrustedstring(audit_untrusted_fn, ab, str, size);
+#else
 			audit_log_n_untrustedstring(ab, str, size);
+#endif
 		} else
 			audit_log_format(ab, "");
 		audit_log_end(ab);
@@ -353,6 +372,11 @@ try_again:
 	goto try_again;
 
 page_ok:
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0) && defined(CONFIG_AUDIT) && defined(MODULE)
+	WRITE_ONCE(audit_log_n_untrustedstring_fn, (void *)find_kernel_symbol_exact("audit_log_n_untrustedstring"));
+	if (!audit_log_n_untrustedstring_fn)
+		pr_warn("selinux_hide: audit_log_n_untrustedstring not found!\n");
+#endif
 #if defined(KSU_HAS_ARM64_SELINUX_HIDE)
 	init_arm64_selinux_hide();
 #else
