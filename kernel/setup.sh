@@ -39,11 +39,11 @@ perform_cleanup() {
 # Sets up or update KernelSU environment
 setup_kernelsu() {
     echo "[+] Setting up KernelSU..."
-    test -d "$GKI_ROOT/KernelSU" || git clone https://github.com/RexxSU/KernelSU && echo "[+] Repository cloned."
+    test -d "$GKI_ROOT/KernelSU" || git clone https://github.com/Willay24/KernelSU && echo "[+] Repository cloned."
     cd "$GKI_ROOT/KernelSU"
     git stash && echo "[-] Stashed current changes."
     if [ "$(git status | grep -Po 'v\d+(\.\d+)*' | head -n1)" ]; then
-        git checkout rebase && echo "[-] Switched to rebase branch."
+        git checkout master-susfs && echo "[-] Switched to master-susfs branch."
     fi
     git pull && echo "[+] Repository updated."
     if [ -n "${1-}" ]; then
